@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediDispense Control Panel</title>
+    <style>
+        :root {
+            --bg-color: #f0f0f0;
+            --card-bg: #ffffff;
+            --text-main: #000000;
+            --text-muted: #555555;
+            --border: #cccccc;
+            --primary: #e0e0e0;
+            --primary-hover: #d0d0d0;
+            --success: #ccffcc;
+            --warning: #ffffcc;
+            --danger: #ffcccc;
+        }
+
+        [data-theme="dark"] {
+            --bg-color: #222222;
+            --card-bg: #333333;
+            --text-main: #ffffff;
+            --text-muted: #aaaaaa;
+            --border: #555555;
+            --primary: #444444;
+            --primary-hover: #555555;
+            --success: #2e5c2e;
+            --warning: #5c5c2e;
+            --danger: #5c2e2e;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            padding-bottom: 60px;
+        }
+
+        h2, h3 { 
+            margin-bottom: 10px; 
+            font-weight: normal;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 5px;
+        }
+        
+        p { margin-bottom: 10px; }
+        
+        .small-text { font-size: 0.85em; color: var(--text-muted); }
+
+        .transcript {
+            min-height: 42px;
+            padding: 10px;
+            margin: 8px 0 10px;
+            border-left: 3px solid var(--border);
+            background: var(--bg-color);
+            color: var(--text-main);
+            line-height: 1.45;
+        }
+
+        #app-content {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 10px;
+        }
+
+        .view { display: none; }
+        .view.active { display: block; }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border: 1px solid var(--border);
+            background: var(--card-bg);
+            color: var(--text-main);
+        }
+
+        .btn {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid var(--border);
+            background: var(--primary);
+            color: var(--text-main);
+            cursor: pointer;
+            margin-bottom: 5px;
+            text-align: center;
+        }
+        .btn:hover { background: var(--primary-hover); }
+        
+        #bottom-nav {
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            background: var(--card-bg);
+            display: flex;
+            border-top: 1px solid var(--border);
+            z-index: 1000;
+        }
+
+        .nav-btn {
+            flex: 1;
+            background: none;
+            border: none;
+            border-right: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 15px 5px;
+            cursor: pointer;
+        }
+        .nav-btn:last-child { border-right: none; }
+        .nav-btn.active { 
+            background: var(--border); 
+            font-weight: bold; 
+        }
+
+        .list-container {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .list-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            border: 1px solid var(--border);
+        }
+
+        .status-indicator {
+            display: inline-block;
+            padding: 5px 10px;
+            border: 1px solid var(--border);
+            font-size: 0.9em;
+            background: var(--card-bg);
+        }
+        .status-online { background: var(--success); }
+        .status-offline { background: var(--danger); }
+
+        .schedule-form { display: flex; flex-direction: column; gap: 5px; }
+        .schedule-form button { margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <nav id="bottom-nav">
+        <button class="nav-btn active" data-target="dashboard">Dashboard</button>
+        <button class="nav-btn" data-target="schedules">Schedule</button>
+        <button class="nav-btn" data-target="settings">Settings</button>
+    </nav>
+
+    <main id="app-content">
+        
+        <section id="setup-view" class="view">
+            <div class="card">
+                <h2>Connect to Device</h2>
+                <p>Enter the Control Gateway IP assigned by the ESP32 Access Point.</p>
+                <input type="text" id="esp-ip" value="192.168.4.1" placeholder="e.g., 192.168.4.1">
+                <button id="btn-connect" class="btn">Establish Link</button>
+                <div id="connection-status" class="status-indicator">Disconnected</div>
+            </div>
+        </section>
+
+        <section id="dashboard-view" class="view active">
+            <div class="card">
+                <h2>System Status <span id="ping-display" class="small-text">(0ms)</span></h2>
+                <div id="dash-status" class="status-indicator status-offline">Offline</div>
+            </div>
+
+            <div class="card">
+                <h3>Voice Assistant <span class="small-text">(Chrome / Edge only)</span></h3>
+                <p id="voice-status" class="small-text">Tap the mic and speak a command.</p>
+                <label for="voice-language">Speech language:</label>
+                <select id="voice-language" data-testid="speech-language-select">
+                    <option value="auto">Auto-detect (best effort)</option>
+                    <option value="en-IN">English</option>
+                    <option value="ta-IN">தமிழ் (Tamil)</option>
+                    <option value="hi-IN">हिन्दी (Hindi)</option>
+                </select>
+                <p id="voice-detected-language" class="small-text" data-testid="detected-speech-language">Detection: waiting for speech</p>
+                <p id="voice-transcript" class="transcript" data-testid="speech-transcript" aria-live="polite">Transcript will appear here.</p>
+                <button id="btn-voice" class="btn" data-testid="speech-start-button">🎤 Start Listening</button>
+                <button id="btn-handsfree" class="btn" data-testid="handsfree-toggle-button">🗣️ Enable Hands-Free (say "Hello Medi")</button>
+                <p id="handsfree-status" class="small-text" data-testid="handsfree-status">Hands-free mode is off.</p>
+            </div>
+
+            <div class="card" data-testid="voice-help-card">
+                <h3>Example Voice Commands</h3>
+                <p><strong>English:</strong> <span class="small-text">"Dispense chamber A" · "How many tablets in chamber B" · "Schedule chamber A at 8 PM for 2 pills" · "Next dose" · "Device status"</span></p>
+                <p><strong>தமிழ்:</strong> <span class="small-text">"சேம்பர் ஏ மாத்திரை கொடு" · "சேம்பர் பி இல் எத்தனை மாத்திரை" · "சேம்பர் ஏ இரவு 8 மணிக்கு செட் செய்" · "அடுத்த மருந்து"</span></p>
+                <p><strong>हिन्दी:</strong> <span class="small-text">"चैंबर ए से दवा दो" · "चैंबर बी में कितनी गोलियाँ" · "चैंबर ए रात 8 बजे सेट करो" · "अगली खुराक"</span></p>
+                <p class="small-text">Confirm with "Yes / ஆம் / சரி / हाँ" · Cancel with "No / வேண்டாம் / नहीं"</p>
+            </div>
+            
+            <div class="grid-2">
+                <div class="card">
+                    <h3>Chamber A Stock</h3>
+                    <p id="inventory-a-display">-- Units</p>
+                </div>
+                <div class="card">
+                    <h3>Chamber B Stock</h3>
+                    <p id="inventory-b-display">-- Units</p>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Tablet Names</h3>
+                <p class="small-text">Shown live on each chamber's LCD. Max 16 characters.</p>
+                <label for="name-a">Chamber A Tablet Name:</label>
+                <input type="text" id="name-a" maxlength="16" placeholder="e.g. Paracetamol">
+                <label for="name-b">Chamber B Tablet Name:</label>
+                <input type="text" id="name-b" maxlength="16" placeholder="e.g. Metformin">
+                <button id="btn-save-names" class="btn">Update Chamber Displays</button>
+            </div>
+
+            <div class="card">
+                <h3>Last Dispensed Event</h3>
+                <p id="last-dispense-time">Never</p>
+            </div>
+
+            <div class="card">
+                <h3>Manual Override Dispense</h3>
+                <label for="manual-servo">Target Chamber Selection:</label>
+                <select id="manual-servo">
+                    <option value="1">Chamber A (Servo 1)</option>
+                    <option value="2">Chamber B (Servo 2)</option>
+                </select>
+                <label for="manual-pills">Quantity (Pills):</label>
+                <input type="number" id="manual-pills" min="1" max="5" value="1">
+                <button id="btn-dispense" class="btn">Execute Dispense</button>
+            </div>
+        </section>
+
+        <section id="schedules-view" class="view">
+            <div class="card">
+                <h2>Structural Schedule Tracking</h2>
+                <form id="schedule-form" class="schedule-form">
+                    <label>Target Time:</label>
+                    <input type="time" id="sched-time" required>
+                    <label>Target Chamber:</label>
+                    <select id="sched-servo">
+                        <option value="1">Chamber A</option>
+                        <option value="2">Chamber B</option>
+                    </select>
+                    <label>Pill Count:</label>
+                    <input type="number" id="sched-pills" placeholder="Pills" min="1" max="5" value="1" required>
+                    <button type="submit" class="btn">Push Schedule to Hardware</button>
+                </form>
+                <br>
+                <h3>Active Arrays Stored Locally</h3>
+                <div id="schedule-list" class="list-container">
+                    </div>
+            </div>
+        </section>
+
+        <section id="settings-view" class="view">
+            <div class="card">
+                <h2>Hardware Settings</h2>
+                <div style="margin-bottom: 15px;">
+                    <label>Gateway Target Address IP</label>
+                    <input type="text" id="setting-ip">
+                    <button id="btn-save-ip" class="btn">Override Gateway IP</button>
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label>Restock Inventory Counters</label>
+                    <div class="grid-2" style="margin-top:5px;">
+                        <input type="number" id="restock-a" placeholder="Chamber A" value="50">
+                        <input type="number" id="restock-b" placeholder="Chamber B" value="50">
+                    </div>
+                    <button id="btn-restock" class="btn">Sync Restock Levels</button>
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label>UI Theme</label>
+                    <button id="btn-theme" class="btn">Toggle Interface Mode</button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // --- Aligned API Communication Layer ---
+        class EspAPI {
+            constructor() {
+                this.ip = localStorage.getItem('esp_ip') || null;
+                this.isOnline = false;
+                this.ping = 0;
+                // Cache array structure locally matching the structural firmware arrays
+                this.localSchedules = JSON.parse(localStorage.getItem('local_schedules')) || [];
+            }
+
+            setIP(ip) {
+                this.ip = ip;
+                localStorage.setItem('esp_ip', ip);
+            }
+
+            getBaseUrl() {
+                if (!this.ip) throw new Error("IP not configured");
+                let formattedIp = this.ip.trim().replace(/\/$/, "");
+                if (!formattedIp.startsWith("http://") && !formattedIp.startsWith("https://")) {
+                    formattedIp = "http://" + formattedIp;
+                }
+                return formattedIp;
+            }
+
+            async _fetch(endpoint, options = {}) {
+                const url = `${this.getBaseUrl()}${endpoint}`;
+                const start = performance.now();
+                
+                try {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 4000);
+                    options.signal = controller.signal;
+
+                    const response = await fetch(url, {
+                        ...options,
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...options.headers
+                        }
+                    });
+
+                    clearTimeout(timeoutId);
+                    this.ping = Math.round(performance.now() - start);
+                    this.isOnline = true;
+
+                    if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+                    return await response.json();
+                    
+                } catch (error) {
+                    this.isOnline = false;
+                    throw error;
+                }
+            }
+
+            // Maps cleanly to 'void handlePing()'
+            async getStatus() { 
+                return await this._fetch('/ping', { method: 'GET' }); 
+            }
+
+            // Maps cleanly to 'void handleManualDispense()'
+            async dispense(servoId, count) { 
+                return await this._fetch('/dispense', { 
+                    method: 'POST', 
+                    body: JSON.stringify({ servo: Number(servoId), count: Number(count) }) 
+                }); 
+            }
+
+            // Maps cleanly to 'void handleSetSchedule()'
+            async syncAllSchedules() {
+                return await this._fetch('/set-schedule', {
+                    method: 'POST',
+                    body: JSON.stringify({ schedules: this.localSchedules })
+                });
+            }
+
+            // Maps cleanly to 'void handleRestock()'
+            async syncRestock(countA, countB) {
+                return await this._fetch('/restock', {
+                    method: 'POST',
+                    body: JSON.stringify({ inventory_A: Number(countA), inventory_B: Number(countB) })
+                });
+            }
+
+            // NEW: Maps cleanly to 'void handleSetNames()'
+            async setNames(nameA, nameB) {
+                return await this._fetch('/set-names', {
+                    method: 'POST',
+                    body: JSON.stringify({ nameA: nameA, nameB: nameB })
+                });
+            }
+        }
+
+        const api = new EspAPI();
+
+        // --- Core UI Controller Logic ---
+        document.addEventListener("DOMContentLoaded", () => {
+            let pollInterval;
+            let namesLoaded = false; // NEW: only auto-fill the name inputs once, so we don't overwrite what the user is typing
+            let lastPingData = {}; // NEW: cache of the latest /ping response, so voice commands can answer instantly
+            loadTheme();
+            
+            if (!api.ip) {
+                switchView('setup-view');
+            } else {
+                document.getElementById('setting-ip').value = api.ip;
+                startPolling();
+            }
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+                    e.currentTarget.classList.add('active');
+                    switchView(`${e.currentTarget.dataset.target}-view`);
+                });
+            });
+
+            function switchView(viewId) {
+                document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+                document.getElementById(viewId).classList.add('active');
+                if (viewId === 'schedules-view') displayLocalSchedules();
+            }
+
+            document.getElementById('btn-connect').addEventListener('click', async () => {
+                const ip = document.getElementById('esp-ip').value;
+                if (!ip) return alert("Please specify target endpoint IP.");
+                
+                api.setIP(ip);
+                const statusEl = document.getElementById('connection-status');
+                statusEl.innerText = "Interrogating Link...";
+                
+                try {
+                    await api.getStatus();
+                    statusEl.className = "status-indicator status-online";
+                    statusEl.innerText = "Link Established";
+                    document.getElementById('setting-ip').value = ip;
+                    setTimeout(() => switchView('dashboard-view'), 800);
+                    startPolling();
+                } catch (e) {
+                    statusEl.className = "status-indicator status-offline";
+                    statusEl.innerText = "Handshake Refused";
+                }
+            });
+
+            function startPolling() {
+                if (pollInterval) clearInterval(pollInterval);
+                updateDashboard();
+                pollInterval = setInterval(updateDashboard, 3000);
+            }
+
+            async function updateDashboard() {
+                const dashStatus = document.getElementById('dash-status');
+                const pingDisplay = document.getElementById('ping-display');
+                
+                try {
+                    const data = await api.getStatus();
+                    lastPingData = data; // NEW: keep latest data available for voice queries
+                    dashStatus.className = "status-indicator status-online";
+                    dashStatus.innerText = "Online Engine Core";
+                    pingDisplay.innerText = `(${api.ping}ms)`;
+                    
+                    document.getElementById('inventory-a-display').innerText = `${data.inventory_A ?? '--'} Units`;
+                    document.getElementById('inventory-b-display').innerText = `${data.inventory_B ?? '--'} Units`;
+                    document.getElementById('last-dispense-time').innerText = data.last_dispense || "Never";
+                    checkLowStock(data);
+
+                    // NEW: fill in the current tablet names once, so the fields reflect what's on the LCDs
+                    if (!namesLoaded) {
+                        document.getElementById('name-a').value = data.nameA || '';
+                        document.getElementById('name-b').value = data.nameB || '';
+                        namesLoaded = true;
+                    }
+                } catch (e) {
+                    dashStatus.className = "status-indicator status-offline";
+                    dashStatus.innerText = "Offline State";
+                    pingDisplay.innerText = `(Timeout)`;
+                }
+            }
+
+            document.getElementById('btn-dispense').addEventListener('click', async () => {
+                const servo = document.getElementById('manual-servo').value;
+                const pills = document.getElementById('manual-pills').value;
+                if (!confirm(`Fire Manual Command Sequence: Chamber ${servo} for ${pills} cycle(s)?`)) return;
+                
+                try {
+                    await api.dispense(servo, pills);
+                    updateDashboard();
+                } catch (e) {
+                    alert("Transmission Error. Check hardware Wi-Fi attachment link.");
+                }
+            });
+
+            document.getElementById('schedule-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const time = document.getElementById('sched-time').value;
+                const servo = document.getElementById('sched-servo').value;
+                const pills = document.getElementById('sched-pills').value;
+                
+                if(api.localSchedules.length >= 20) {
+                    return alert("Firmware constraint max limit (20) reached.");
+                }
+
+                // Add to runtime structure tracking
+                api.localSchedules.push({
+                    time: time,
+                    servo: Number(servo),
+                    pills: Number(pills)
+                });
+                
+                localStorage.setItem('local_schedules', JSON.stringify(api.localSchedules));
+                
+                try {
+                    await api.syncAllSchedules();
+                    alert("Array map synchronized directly with hardware memory matrix.");
+                } catch(err) {
+                    alert("Local schedule updated, but failed to push to hardware (Offline).");
+                }
+                
+                displayLocalSchedules();
+                e.target.reset();
+            });
+
+            function displayLocalSchedules() {
+                const list = document.getElementById('schedule-list');
+                list.innerHTML = "";
+                
+                if (!api.localSchedules.length) {
+                    list.innerHTML = "<p class='small-text'>Memory tracking registers clean.</p>";
+                    return;
+                }
+                
+                api.localSchedules.forEach((sched, index) => {
+                    const el = document.createElement('div');
+                    el.className = 'list-item';
+                    el.innerHTML = `
+                        <div><strong>${sched.time}</strong> - Chamber ${sched.servo} (${sched.pills} Pills)</div>
+                        <button class="btn" style="width:auto; margin:0; padding:5px 10px;" onclick="dropSchedule(${index})">Drop</button>
+                    `;
+                    list.appendChild(el);
+                });
+            }
+
+            window.dropSchedule = async (index) => {
+                api.localSchedules.splice(index, 1);
+                localStorage.setItem('local_schedules', JSON.stringify(api.localSchedules));
+                try {
+                    await api.syncAllSchedules();
+                } catch(e) {
+                    console.warn("Dropped locally, hardware refresh pending connection.");
+                }
+                displayLocalSchedules();
+            };
+
+            document.getElementById('btn-save-ip').addEventListener('click', () => {
+                api.setIP(document.getElementById('setting-ip').value);
+                startPolling();
+                alert("Target Gateway updated.");
+            });
+
+            document.getElementById('btn-save-names').addEventListener('click', async () => {
+                const nameA = document.getElementById('name-a').value.trim();
+                const nameB = document.getElementById('name-b').value.trim();
+                if (!nameA && !nameB) return alert("Enter at least one tablet name.");
+                try {
+                    await api.setNames(nameA, nameB);
+                    alert("Chamber displays updated.");
+                    updateDashboard();
+                } catch (e) {
+                    alert("Unable to reach device to update chamber displays.");
+                }
+            });
+
+            document.getElementById('btn-restock').addEventListener('click', async () => {
+                const countA = document.getElementById('restock-a').value;
+                const countB = document.getElementById('restock-b').value;
+                try {
+                    await api.syncRestock(countA, countB);
+                    alert("Inventory trackers reset successfully.");
+                    updateDashboard();
+                } catch (e) {
+                    alert("Unable to reach device to register updated stock parameters.");
+                }
+            });
+
+            // --- NEW: Voice Assistant (Web Speech API) ---
+            // Uses the browser's built-in speech recognition (Chrome/Edge) and
+            // speech synthesis - no extra hardware or cloud service needed.
+            // Read-only queries (stock, next dose, tablet name) answer immediately.
+            // Dispensing requires a spoken "yes" confirmation first, so background
+            // noise or a TV can't accidentally trigger a real dispense.
+            const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const voiceBtn = document.getElementById('btn-voice');
+            const voiceStatus = document.getElementById('voice-status');
+            const voiceLanguage = document.getElementById('voice-language');
+            const voiceTranscript = document.getElementById('voice-transcript');
+            const detectedLanguage = document.getElementById('voice-detected-language');
+            let recognition = null;
+            let pendingAction = null; // { type: 'dispense', servo: 1 } while awaiting yes/no
+            let pendingSlot = null; // remembers a half-complete command while asking a follow-up (which chamber / what time)
+            let activeVoiceLocale = 'en-IN';
+            let handsFree = false;
+            let ttsSpeaking = false;
+            let awaitingWakeCommand = false;
+            let wakeTimeout = null;
+            let micPermissionGranted = false;
+            let interimBuffer = ''; // mobile Chrome often sends words as interim results only
+            let resultHandled = false;
+
+            const languageNames = {
+                'en-IN': 'English',
+                'ta-IN': 'தமிழ் (Tamil)',
+                'hi-IN': 'हिन्दी (Hindi)'
+            };
+
+            // Spoken responses localized per detected/selected language (UI stays English)
+            const MESSAGES = {
+                'en-IN': {
+                    dispensed: 'Dispensed from Chamber {c}.',
+                    dispenseFail: "Sorry, I couldn't reach the device to dispense.",
+                    scheduleFull: 'The schedule list is full - remove one before adding another.',
+                    scheduleSaved: 'Schedule saved for {t}.',
+                    scheduleSyncFail: "Saved locally, but couldn't sync to the device yet.",
+                    cancelled: 'Cancelled.',
+                    confirmPrompt: 'Please say yes to confirm, or no to cancel.',
+                    whichChamber: 'Which chamber - A or B?',
+                    whatTime: 'What time should I schedule it for? For example, say 8 PM.',
+                    confirmSchedule: 'Schedule Chamber {c} for {p} pill(s) at {t} - say yes to confirm.',
+                    confirmDispense: 'Dispense from Chamber {c} - say yes to confirm.',
+                    stockOne: 'Chamber {c} has {n} tablets left.',
+                    stockBoth: 'Chamber A has {a} tablets, and Chamber B has {b} tablets.',
+                    tabletName: 'Chamber {c} contains {n}.',
+                    noTablet: 'no tablet set',
+                    unknownCount: 'an unknown number of',
+                    noDoses: 'There are no doses scheduled yet.',
+                    nextDose: 'Your next dose is at {t}, from Chamber {c}.',
+                    online: 'The device is online and connected.',
+                    offline: 'The device appears to be offline.',
+                    wakeAck: 'Yes? What would you like?',
+                    lowStock: 'Warning: Chamber {c} is running low - only {n} tablets left.',
+                    notUnderstood: "Sorry, I didn't catch that."
+                },
+                'ta-IN': {
+                    dispensed: 'சேம்பர் {c} இலிருந்து மாத்திரை வழங்கப்பட்டது.',
+                    dispenseFail: 'மன்னிக்கவும், சாதனத்தை அணுக முடியவில்லை.',
+                    scheduleFull: 'அட்டவணை நிரம்பிவிட்டது - புதியது சேர்க்கும் முன் ஒன்றை நீக்கவும்.',
+                    scheduleSaved: '{t} மணிக்கு அட்டவணை சேமிக்கப்பட்டது.',
+                    scheduleSyncFail: 'உள்ளூரில் சேமிக்கப்பட்டது, ஆனால் சாதனத்துடன் இணைக்க முடியவில்லை.',
+                    cancelled: 'ரத்து செய்யப்பட்டது.',
+                    confirmPrompt: 'உறுதிப்படுத்த ஆம் என்றும், ரத்து செய்ய இல்லை என்றும் சொல்லுங்கள்.',
+                    whichChamber: 'எந்த சேம்பர் - ஏ அல்லது பி?',
+                    whatTime: 'எத்தனை மணிக்கு? உதாரணமாக, இரவு 8 மணிக்கு என்று சொல்லுங்கள்.',
+                    confirmSchedule: 'சேம்பர் {c}, {p} மாத்திரை, {t} மணிக்கு - உறுதிப்படுத்த ஆம் என்று சொல்லுங்கள்.',
+                    confirmDispense: 'சேம்பர் {c} இலிருந்து மாத்திரை வழங்கவா? ஆம் என்று சொல்லுங்கள்.',
+                    stockOne: 'சேம்பர் {c} இல் {n} மாத்திரைகள் உள்ளன.',
+                    stockBoth: 'சேம்பர் ஏ இல் {a} மாத்திரைகள், சேம்பர் பி இல் {b} மாத்திரைகள் உள்ளன.',
+                    tabletName: 'சேம்பர் {c} இல் {n} உள்ளது.',
+                    noTablet: 'மாத்திரை பெயர் அமைக்கப்படவில்லை',
+                    unknownCount: 'தெரியாத எண்ணிக்கையிலான',
+                    noDoses: 'இன்னும் எந்த மருந்து நேரமும் அமைக்கப்படவில்லை.',
+                    nextDose: 'உங்கள் அடுத்த மருந்து {t} மணிக்கு, சேம்பர் {c} இலிருந்து.',
+                    online: 'சாதனம் ஆன்லைனில் இணைந்துள்ளது.',
+                    offline: 'சாதனம் ஆஃப்லைனில் உள்ளது.',
+                    wakeAck: 'சொல்லுங்கள், என்ன வேண்டும்?',
+                    lowStock: 'எச்சரிக்கை: சேம்பர் {c} இல் மாத்திரைகள் குறைவாக உள்ளன - {n} மட்டுமே மீதம்.',
+                    notUnderstood: 'மன்னிக்கவும், புரியவில்லை.'
+                },
+                'hi-IN': {
+                    dispensed: 'चैंबर {c} से दवा दे दी गई।',
+                    dispenseFail: 'माफ़ कीजिए, डिवाइस से संपर्क नहीं हो सका।',
+                    scheduleFull: 'शेड्यूल सूची भर गई है - नया जोड़ने से पहले एक हटाएँ।',
+                    scheduleSaved: '{t} के लिए शेड्यूल सेव हो गया।',
+                    scheduleSyncFail: 'लोकल में सेव हुआ, पर डिवाइस से सिंक नहीं हो सका।',
+                    cancelled: 'रद्द कर दिया गया।',
+                    confirmPrompt: 'पुष्टि के लिए हाँ बोलें, या रद्द करने के लिए नहीं।',
+                    whichChamber: 'कौन सा चैंबर - ए या बी?',
+                    whatTime: 'किस समय के लिए? जैसे, रात 8 बजे बोलें।',
+                    confirmSchedule: 'चैंबर {c}, {p} गोली, {t} बजे - पुष्टि के लिए हाँ बोलें।',
+                    confirmDispense: 'चैंबर {c} से दवा दूँ? हाँ बोलें।',
+                    stockOne: 'चैंबर {c} में {n} गोलियाँ बची हैं।',
+                    stockBoth: 'चैंबर ए में {a} गोलियाँ, और चैंबर बी में {b} गोलियाँ हैं।',
+                    tabletName: 'चैंबर {c} में {n} है।',
+                    noTablet: 'कोई दवा सेट नहीं है',
+                    unknownCount: 'अज्ञात संख्या में',
+                    noDoses: 'अभी कोई खुराक शेड्यूल नहीं है।',
+                    nextDose: 'आपकी अगली खुराक {t} बजे, चैंबर {c} से है।',
+                    online: 'डिवाइस ऑनलाइन और कनेक्टेड है।',
+                    offline: 'डिवाइस ऑफ़लाइन लग रहा है।',
+                    wakeAck: 'जी, बोलिए?',
+                    lowStock: 'चेतावनी: चैंबर {c} में गोलियाँ कम हो रही हैं - केवल {n} बची हैं।',
+                    notUnderstood: 'माफ़ कीजिए, समझ नहीं आया।'
+                }
+            };
+
+            function t(key, params = {}) {
+                const table = MESSAGES[activeVoiceLocale] || MESSAGES['en-IN'];
+                let msg = table[key] || MESSAGES['en-IN'][key];
+                Object.keys(params).forEach(k => { msg = msg.split(`{${k}}`).join(params[k]); });
+                return msg;
+            }
+
+            function chamberName(servo) {
+                const labels = { 'en-IN': ['A', 'B'], 'ta-IN': ['ஏ', 'பி'], 'hi-IN': ['ए', 'बी'] };
+                return (labels[activeVoiceLocale] || labels['en-IN'])[servo - 1];
+            }
+
+            // Matches "chamber a/b" plus Tamil ("சேம்பர் ஏ", fused "சேம்பரியே", misheard "சாம்பார்")
+            // and Hindi ("चैंबर ए") transliterations
+            function parseChamber(text) {
+                if (/சேம்பரியே|(சேம்பர்|சேம்பரி|சாம்பார்|சம்பர்)\s*(ஏ|எ|a\b|1)|அறை\s*(அ|ஏ|1)|chamber\s*(a|1)\b|(चैंबर|चैम्बर|चेंबर)\s*(ए|a\b|1|१)/.test(text)) return 1;
+                if (/(சேம்பர்|சேம்பரி|சாம்பார்|சம்பர்)\s*(பி|பீ|b\b|2)|அறை\s*(ஆ|பி|2)|chamber\s*(b|2)\b|(चैंबर|चैम्बर|चेंबर)\s*(बी|b\b|2|२)/.test(text)) return 2;
+                return null;
+            }
+
+            // For short replies like "ஏ", "பி", "A", "B" after being asked "which chamber?"
+            function parseBareChamber(text) {
+                const cleaned = text.trim().replace(/[.,!?।]/g, '');
+                if (/(^|\s)(a|ஏ|எ|ஏய்|ye|ay|ए|1|१|one|ஒன்று)($|\s)/.test(cleaned)) return 1;
+                if (/(^|\s)(b|bee|be|பி|பீ|बी|2|२|two|இரண்டு)($|\s)/.test(cleaned)) return 2;
+                return null;
+            }
+
+            function detectSpeechLocale(text) {
+                if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN';
+                if (/[\u0900-\u097F]/.test(text)) return 'hi-IN';
+                return voiceLanguage.value === 'auto' ? 'en-IN' : voiceLanguage.value;
+            }
+
+            function hasAny(text, terms) {
+                return terms.some(term => text.includes(term));
+            }
+
+            function speak(text) {
+                voiceStatus.innerText = text;
+                if (!window.speechSynthesis) return;
+                window.speechSynthesis.cancel(); // don't let responses queue up/overlap
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = activeVoiceLocale;
+                const langPrefix = activeVoiceLocale.split('-')[0];
+                const voices = window.speechSynthesis.getVoices();
+                const match = voices.find(v => v.lang.replace('_', '-').toLowerCase().startsWith(langPrefix));
+                if (match) utterance.voice = match;
+                utterance.rate = 0.95;
+                if (handsFree && recognition) {
+                    // pause listening so the assistant doesn't hear its own reply
+                    ttsSpeaking = true;
+                    utterance.onend = utterance.onerror = () => { ttsSpeaking = false; tryRestartRecognition(); };
+                    try { recognition.stop(); } catch (e) {}
+                }
+                window.speechSynthesis.speak(utterance);
+            }
+
+            function getNextDoseInfo() {
+                if (!api.localSchedules.length) return null;
+                const now = new Date();
+                const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+                let best = null;
+                let bestDelta = Infinity;
+                api.localSchedules.forEach(sched => {
+                    const [h, m] = sched.time.split(':').map(Number);
+                    const schedMinutes = h * 60 + m;
+                    let delta = schedMinutes - nowMinutes;
+                    if (delta < 0) delta += 24 * 60; // wraps to tomorrow
+                    if (delta < bestDelta) {
+                        bestDelta = delta;
+                        best = sched;
+                    }
+                });
+                return best;
+            }
+
+            const lowStockAlerted = { 1: false, 2: false };
+            function checkLowStock(data) {
+                [{ count: data.inventory_A, servo: 1, id: 'inventory-a-display' },
+                 { count: data.inventory_B, servo: 2, id: 'inventory-b-display' }].forEach(ch => {
+                    const card = document.getElementById(ch.id).parentElement;
+                    const n = Number(ch.count);
+                    if (ch.count !== null && ch.count !== undefined && !Number.isNaN(n) && n < 5) {
+                        card.style.background = 'var(--danger)';
+                        if (!lowStockAlerted[ch.servo]) {
+                            lowStockAlerted[ch.servo] = true;
+                            speak(t('lowStock', { c: chamberName(ch.servo), n: n }));
+                        }
+                    } else {
+                        card.style.background = '';
+                        if (!Number.isNaN(n)) lowStockAlerted[ch.servo] = false;
+                    }
+                });
+            }
+
+            // Parse spoken time into 24hr "HH:MM". Understands English ("8 pm", "8:30 pm"),
+            // Tamil ("8 மணிக்கு", "இரவு 8 மணி") and Hindi ("8 बजे", "रात 8 बजे").
+            function parseTimeFromSpeech(text) {
+                const pmWords = /(pm|evening|night|afternoon|மாலை|இரவு|மதியம்|மத்தியானம்|शाम|रात|दोपहर)/;
+                const amWords = /(\bam\b|morning|காலை|सुबह)/;
+                let hour = null, minute = 0;
+
+                let match = text.match(/(\d{1,2})[:.](\d{2})/);
+                if (match) {
+                    hour = parseInt(match[1], 10);
+                    minute = parseInt(match[2], 10);
+                } else {
+                    match = text.match(/(\d{1,2})\s*(மணிக்கு|மணி|बजे|o'?clock|am|pm)/);
+                    if (match) hour = parseInt(match[1], 10);
+                }
+                if (hour === null) return null;
+
+                if (pmWords.test(text) && hour < 12) hour += 12;
+                if (amWords.test(text) && hour === 12) hour = 0;
+                if (hour > 23 || minute > 59) return null;
+
+                return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+            }
+
+            function handleVoiceCommand(rawText) {
+                const text = rawText.toLowerCase();
+                activeVoiceLocale = detectSpeechLocale(rawText);
+                detectedLanguage.innerText = `Detected language: ${languageNames[activeVoiceLocale]}`;
+                voiceTranscript.innerText = rawText;
+
+                // Awaiting a yes/no confirmation for a pending action (dispense or new schedule)
+                if (pendingAction) {
+                    if (hasAny(text, ['yes', 'confirm', 'okay', 'ok', 'ஆம்', 'ஆமாம்', 'ஆமா', 'சரி', 'ஓகே', 'हाँ', 'हां', 'जी', 'ठीक', 'पुष्टि'])) {
+                        if (pendingAction.type === 'dispense') {
+                            const label = chamberName(pendingAction.servo);
+                            api.dispense(pendingAction.servo, 1)
+                                .then(() => {
+                                    speak(t('dispensed', { c: label }));
+                                    updateDashboard();
+                                })
+                                .catch(() => speak(t('dispenseFail')));
+                        } else if (pendingAction.type === 'schedule') {
+                            if (api.localSchedules.length >= 20) {
+                                speak(t('scheduleFull'));
+                                pendingAction = null;
+                                return;
+                            }
+                            const savedTime = pendingAction.time;
+                            api.localSchedules.push({
+                                time: pendingAction.time,
+                                servo: pendingAction.servo,
+                                pills: pendingAction.pills
+                            });
+                            localStorage.setItem('local_schedules', JSON.stringify(api.localSchedules));
+                            api.syncAllSchedules()
+                                .then(() => speak(t('scheduleSaved', { t: savedTime })))
+                                .catch(() => speak(t('scheduleSyncFail')));
+                            if (typeof displayLocalSchedules === 'function') displayLocalSchedules();
+                        }
+                        pendingAction = null;
+                        return;
+                    }
+                    if (hasAny(text, ['no', 'cancel', 'இல்லை', 'ரத்து', 'வேண்டாம்', 'नहीं', 'रद्द', 'मत'])) {
+                        speak(t('cancelled'));
+                        pendingAction = null;
+                        return;
+                    }
+                    speak(t('confirmPrompt'));
+                    return;
+                }
+
+                // Answering a follow-up question (which chamber? / what time?)
+                if (pendingSlot) {
+                    if (hasAny(text, ['no', 'cancel', 'இல்லை', 'ரத்து', 'வேண்டாம்', 'नहीं', 'रद्द', 'मत'])) {
+                        pendingSlot = null;
+                        speak(t('cancelled'));
+                        return;
+                    }
+                    const slotChamber = pendingSlot.chamber || parseChamber(text) || parseBareChamber(text);
+                    if (pendingSlot.intent === 'dispense') {
+                        if (slotChamber) {
+                            pendingSlot = null;
+                            pendingAction = { type: 'dispense', servo: slotChamber };
+                            speak(t('confirmDispense', { c: chamberName(slotChamber) }));
+                            return;
+                        }
+                    } else if (pendingSlot.intent === 'schedule') {
+                        const slotTime = pendingSlot.time || parseTimeFromSpeech(text);
+                        if (slotChamber && slotTime) {
+                            const slotPills = pendingSlot.pills || 1;
+                            pendingSlot = null;
+                            pendingAction = { type: 'schedule', time: slotTime, servo: slotChamber, pills: slotPills };
+                            speak(t('confirmSchedule', { c: chamberName(slotChamber), p: slotPills, t: slotTime }));
+                            return;
+                        }
+                        if (slotChamber && !slotTime) {
+                            pendingSlot.chamber = slotChamber;
+                            speak(t('whatTime'));
+                            return;
+                        }
+                        if (!slotChamber && slotTime) {
+                            pendingSlot.time = slotTime;
+                            speak(t('whichChamber'));
+                            return;
+                        }
+                    }
+                    pendingSlot = null; // couldn't fill the slot - try the words as a fresh command
+                }
+
+                // Set a new scheduled dose by voice, e.g. "schedule chamber a at 8 pm",
+                // "சேம்பர் ஏ 8 மணிக்கு செட் செய்", "चैंबर ए 8 बजे सेट करो"
+                if (hasAny(text, ['schedule', 'remind', 'set', 'திட்டமிட', 'நினைவூட்ட', 'செட்', 'அமை', 'மணிக்கு', 'शेड्यूल', 'अनुसूची', 'सेट', 'बजे', 'याद दिला'])) {
+                    const time = parseTimeFromSpeech(text);
+                    const chamber = parseChamber(text);
+                    const pillsMatch = text.match(/(\d+)\s*(pill|tablet|மாத்திரை|गोली|टैबलेट)/);
+                    const pills = pillsMatch ? parseInt(pillsMatch[1], 10) : 1;
+
+                    if (!chamber) {
+                        pendingSlot = { intent: 'schedule', time, pills };
+                        speak(t('whichChamber'));
+                        return;
+                    }
+                    if (!time) {
+                        pendingSlot = { intent: 'schedule', chamber, pills };
+                        speak(t('whatTime'));
+                        return;
+                    }
+
+                    pendingAction = { type: 'schedule', time, servo: chamber, pills };
+                    speak(t('confirmSchedule', { c: chamberName(chamber), p: pills, t: time }));
+                    return;
+                }
+
+                if (hasAny(text, ['dispense', 'give', 'டிஸ்பென்ஸ்', 'வழங்கு', 'கொடு', 'வெளியேற்று', 'डिस्पेंस', 'दवा दो', 'दवा दे', 'गोली दो', 'निकाल'])) {
+                    const chamber = parseChamber(text);
+                    if (chamber) {
+                        pendingAction = { type: 'dispense', servo: chamber };
+                        speak(t('confirmDispense', { c: chamberName(chamber) }));
+                        return;
+                    }
+                    pendingSlot = { intent: 'dispense' };
+                    speak(t('whichChamber'));
+                    return;
+                }
+
+                if (hasAny(text, ['stock', 'how many', 'ஸ்டாக்', 'எத்தனை', 'இருப்பு', 'எவ்வளவு', 'மீதம்', 'स्टॉक', 'कितनी', 'कितने', 'कितना', 'बचा', 'बची'])) {
+                    const chamber = parseChamber(text);
+                    if (chamber === 1) {
+                        speak(t('stockOne', { c: chamberName(1), n: lastPingData.inventory_A ?? t('unknownCount') }));
+                        return;
+                    }
+                    if (chamber === 2) {
+                        speak(t('stockOne', { c: chamberName(2), n: lastPingData.inventory_B ?? t('unknownCount') }));
+                        return;
+                    }
+                    speak(t('stockBoth', { a: lastPingData.inventory_A ?? '--', b: lastPingData.inventory_B ?? '--' }));
+                    return;
+                }
+
+                if ((text.includes('what') && (text.includes('tablet') || text.includes('medicine')))
+                    || hasAny(text, ['என்ன மாத்திரை', 'எந்த மாத்திரை', 'என்ன மருந்து', 'எந்த மருந்து', 'कौन सी दवा', 'कौन सी गोली', 'क्या दवा'])) {
+                    const chamber = parseChamber(text);
+                    if (chamber === 1) {
+                        speak(t('tabletName', { c: chamberName(1), n: lastPingData.nameA || t('noTablet') }));
+                        return;
+                    }
+                    if (chamber === 2) {
+                        speak(t('tabletName', { c: chamberName(2), n: lastPingData.nameB || t('noTablet') }));
+                        return;
+                    }
+                }
+
+                if (text.includes('next dose') || hasAny(text, ['அடுத்த மருந்து', 'அடுத்த மாத்திரை', 'அடுத்த டோஸ்', 'अगली खुराक', 'अगली दवा', 'अगला डोज'])) {
+                    const next = getNextDoseInfo();
+                    if (!next) {
+                        speak(t('noDoses'));
+                        return;
+                    }
+                    speak(t('nextDose', { t: next.time, c: chamberName(next.servo) }));
+                    return;
+                }
+
+                if (hasAny(text, ['status', 'online', 'நிலை', 'ஆன்லைன்', 'स्थिति', 'ऑनलाइन'])) {
+                    const online = document.getElementById('dash-status').innerText.includes('Online');
+                    speak(online ? t('online') : t('offline'));
+                    return;
+                }
+
+                speak(t('notUnderstood'));
+            }
+
+            // NEW: Hands-free wake word support ("Hello Medi")
+            const WAKE_WORDS = ['hello medi', 'hello meddy', 'hello medy', 'hello maddie', 'hello maddy', 'helo medi', 'ஹலோ மெடி', 'ஹலோ மேடி', 'ஹலோ மெடீ', 'அலோ மெடி', 'हेलो मेडी', 'हैलो मेडी', 'हेलो मेडि'];
+
+            function tryRestartRecognition() {
+                if (!handsFree || !recognition) return;
+                setTimeout(() => {
+                    if (!handsFree || ttsSpeaking) return;
+                    try { recognition.start(); } catch (e) {}
+                }, 250);
+            }
+
+            // Explicitly ask for the microphone so mobile browsers show the permission popup
+            async function ensureMicPermission() {
+                if (micPermissionGranted || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return true;
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    stream.getTracks().forEach(tr => tr.stop());
+                    micPermissionGranted = true;
+                    return true;
+                } catch (e) {
+                    voiceStatus.innerText = "Microphone blocked. Tap the lock icon in the address bar, allow the Microphone, then try again.";
+                    voiceBtn.innerText = "🎤 Start Listening";
+                    return false;
+                }
+            }
+
+            function handleHandsFreeResult(rawText) {
+                const text = rawText.toLowerCase();
+                if (pendingAction || pendingSlot || awaitingWakeCommand) {
+                    clearTimeout(wakeTimeout);
+                    awaitingWakeCommand = false;
+                    handleVoiceCommand(rawText);
+                    return;
+                }
+                const wake = WAKE_WORDS.find(w => text.includes(w));
+                if (!wake) return; // ignore ambient conversation
+                const command = rawText.substring(text.indexOf(wake) + wake.length).replace(/^[\s,.!?।-]+/, '');
+                if (command.trim().length > 1) {
+                    handleVoiceCommand(command);
+                } else {
+                    activeVoiceLocale = detectSpeechLocale(rawText);
+                    awaitingWakeCommand = true;
+                    speak(t('wakeAck'));
+                    wakeTimeout = setTimeout(() => { awaitingWakeCommand = false; }, 12000);
+                }
+            }
+
+            if (SpeechRecognitionAPI) {
+                recognition = new SpeechRecognitionAPI();
+                recognition.lang = 'en-US';
+                recognition.continuous = false;
+                recognition.interimResults = true; // mobile Chrome may only deliver interim results reliably
+
+                function processTranscript(transcript) {
+                    resultHandled = true;
+                    interimBuffer = '';
+                    if (handsFree) {
+                        handleHandsFreeResult(transcript);
+                    } else {
+                        handleVoiceCommand(transcript);
+                    }
+                }
+
+                recognition.onresult = (event) => {
+                    const startIndex = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
+                    let interim = '';
+                    let final = '';
+                    for (let i = startIndex; i < event.results.length; i++) {
+                        const res = event.results[i];
+                        if (res.isFinal === false) interim += res[0].transcript;
+                        else final += res[0].transcript;
+                    }
+                    if (interim) {
+                        interimBuffer = interim;
+                        if (!handsFree) voiceTranscript.innerText = interim + ' …';
+                    }
+                    if (final.trim()) processTranscript(final.trim());
+                };
+
+                recognition.onerror = (event) => {
+                    const code = event && event.error;
+                    if (handsFree && (code === 'no-speech' || code === 'aborted')) return;
+                    let msg = "Didn't catch that - tap the mic to try again.";
+                    if (code === 'not-allowed' || code === 'service-not-allowed') {
+                        micPermissionGranted = false; // re-request permission on next tap
+                        msg = "Microphone blocked. Tap the lock icon in the address bar, allow the Microphone, then try again.";
+                    } else if (code === 'network') {
+                        msg = "Network error - voice recognition needs an internet connection.";
+                    } else if (code === 'no-speech') {
+                        msg = "No speech heard - tap the mic and speak close to the phone.";
+                    } else if (code === 'audio-capture') {
+                        msg = "No microphone found, or another app is using it.";
+                    } else if (code === 'language-not-supported') {
+                        msg = "This voice language isn't available on this device - try English or install Google voice languages.";
+                    }
+                    voiceStatus.innerText = msg;
+                    voiceTranscript.innerText = "No transcript captured.";
+                    voiceBtn.innerText = "🎤 Start Listening";
+                };
+
+                recognition.onend = () => {
+                    // Mobile fallback: if no final result ever arrived, use the last interim text
+                    if (!resultHandled && interimBuffer.trim()) {
+                        processTranscript(interimBuffer.trim());
+                    }
+                    interimBuffer = '';
+                    resultHandled = false;
+                    if (handsFree) {
+                        if (!ttsSpeaking) tryRestartRecognition();
+                        return;
+                    }
+                    voiceBtn.innerText = "🎤 Start Listening";
+                };
+
+                voiceBtn.addEventListener('click', async () => {
+                    if (!(await ensureMicPermission())) return;
+                    voiceStatus.innerText = "Listening...";
+                    voiceBtn.innerText = "🔴 Listening...";
+                    resultHandled = false;
+                    interimBuffer = '';
+                    recognition.lang = voiceLanguage.value === 'auto' ? 'en-IN' : voiceLanguage.value;
+                    detectedLanguage.innerText = voiceLanguage.value === 'auto'
+                        ? 'Detection: listening (script-based best effort)'
+                        : `Selected language: ${languageNames[voiceLanguage.value]}`;
+                    try { recognition.start(); } catch (e) {}
+                });
+
+                voiceLanguage.addEventListener('change', () => {
+                    if (voiceLanguage.value !== 'auto') {
+                        activeVoiceLocale = voiceLanguage.value;
+                        detectedLanguage.innerText = `Selected language: ${languageNames[voiceLanguage.value]}`;
+                    } else {
+                        detectedLanguage.innerText = 'Detection: waiting for speech';
+                    }
+                    if (handsFree) {
+                        recognition.lang = voiceLanguage.value === 'auto' ? 'en-IN' : voiceLanguage.value;
+                        try { recognition.stop(); } catch (e) {} // onend restarts with the new language
+                    }
+                });
+
+                const handsFreeBtn = document.getElementById('btn-handsfree');
+                const handsFreeStatus = document.getElementById('handsfree-status');
+                handsFreeBtn.addEventListener('click', async () => {
+                    if (!handsFree && !(await ensureMicPermission())) return;
+                    handsFree = !handsFree;
+                    if (handsFree) {
+                        recognition.continuous = true;
+                        recognition.lang = voiceLanguage.value === 'auto' ? 'en-IN' : voiceLanguage.value;
+                        handsFreeBtn.innerText = '🔴 Disable Hands-Free';
+                        handsFreeStatus.innerText = 'Hands-free on - say "Hello Medi" then your command.';
+                        voiceBtn.disabled = true;
+                        try { recognition.start(); } catch (e) {}
+                    } else {
+                        recognition.continuous = false;
+                        handsFreeBtn.innerText = '🗣️ Enable Hands-Free (say "Hello Medi")';
+                        handsFreeStatus.innerText = 'Hands-free mode is off.';
+                        voiceBtn.disabled = false;
+                        awaitingWakeCommand = false;
+                        ttsSpeaking = false;
+                        try { recognition.stop(); } catch (e) {}
+                    }
+                });
+            } else {
+                voiceBtn.disabled = true;
+                document.getElementById('btn-handsfree').disabled = true;
+                voiceStatus.innerText = "Voice control needs Chrome or Edge on this device.";
+            }
+
+            document.getElementById('btn-theme').addEventListener('click', () => {
+                const isDark = document.body.getAttribute('data-theme') === 'dark';
+                document.body.setAttribute('data-theme', isDark ? 'light' : 'dark');
+                localStorage.setItem('theme', isDark ? 'light' : 'dark');
+            });
+
+            function loadTheme() {
+                const saved = localStorage.getItem('theme') || 'light';
+                document.body.setAttribute('data-theme', saved);
+            }
+        });
+    </script>
+</body>
+</html>
